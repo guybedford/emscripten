@@ -44,6 +44,30 @@ class FetchXHR {
   // the data must be collected during the progress events.
   _streamData = false;
 
+  // Set while delivery of the response body is paused, and resolved on resume.
+  _paused = null;
+  _resume = null;
+
+  _setPaused(paused) {
+    if (paused) {
+      this._paused ||= new Promise((resolve) => this._resume = resolve);
+    } else if (this._paused) {
+      this._paused = null;
+      this._resume();
+    }
+  }
+
+  // Parks the read loop while paused. An abort ends the pause by throwing, so
+  // that a chunk held back by the pause is never delivered.
+  async _waitResumed(signal) {
+    while (this._paused && !signal.aborted) {
+      await this._paused;
+    }
+    if (signal.aborted) {
+      throw signal.reason ?? new Error('aborted');
+    }
+  }
+
   // --- Private state management ---
   _changeReadyState(state) {
     this.readyState = state;
@@ -138,6 +162,7 @@ class FetchXHR {
 
     this._abortController = new AbortController();
     const signal = this._abortController.signal;
+    signal.addEventListener('abort', () => this._setPaused(false));
 
     // Handle timeout
     let timeoutID;
@@ -182,8 +207,16 @@ class FetchXHR {
       // user to collect the data as it comes in.
       const chunks = this._streamData ? null : [];
 
+      // A streaming fetch is expected to process its input in small chunks,
+      // but a browser may hand over a huge one (seen in Safari). Streamed data
+      // is delivered in pieces of at most this size, which also bounds what is
+      // delivered after a pause is requested.
+      const maxPieceSize = this._streamData ? 8*1024*1024 : Infinity;
+
       while (true) {
+        if (this._paused) await this._waitResumed(signal);
         const { done, value } = await reader.read();
+        if (this._paused) await this._waitResumed(signal);
         if (done) {
           break;
         }
@@ -191,18 +224,25 @@ class FetchXHR {
         if (!this._streamData) {
           chunks.push(value);
         }
-        receivedLength += value.length;
 
-        if (this.onprogress) {
-          // Convert to ArrayBuffer as requested by responseType.
-          this.response = value.buffer;
-          const progressEvent = {
-            lengthComputable: contentLength > 0,
-            loaded: receivedLength,
-            total: contentLength
-          };
-          this.onprogress(progressEvent);
-        }
+        let pos = 0;
+        do {
+          if (pos && this._paused) await this._waitResumed(signal);
+          const end = Math.min(pos + maxPieceSize, value.length);
+          receivedLength += end - pos;
+
+          if (this.onprogress) {
+            // Convert to ArrayBuffer as requested by responseType.
+            this.response = end - pos == value.buffer.byteLength ? value.buffer : value.slice(pos, end).buffer;
+            const progressEvent = {
+              lengthComputable: contentLength > 0,
+              loaded: receivedLength,
+              total: contentLength
+            };
+            this.onprogress(progressEvent);
+          }
+          pos = end;
+        } while (pos < value.length);
       }
 
       if (this._streamData) {
@@ -662,47 +702,30 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
       return;
     }
     var ptrLen = (fetchAttrLoadToMemory && fetchAttrStreamData) ? xhr.response?.byteLength ?? 0 : 0;
-
-    // Specifies the maximum chunk size that a streaming fetch will transfer from
-    // JS over to WebAssembly side. Used to cap a streaming fetch to avoid
-    // overallocating WebAssembly memory needlessly.
-    const FETCH_STREAMING_MAX_CHUNK_SIZE = 8*1024*1024;
-
-    for (var bytePos = 0; bytePos < ptrLen || !ptrLen;) {
-      var sz = Math.min(ptrLen - bytePos, FETCH_STREAMING_MAX_CHUNK_SIZE);
-
-      var ptr = 0;
-      if (sz > 0 && fetchAttrLoadToMemory && fetchAttrStreamData) {
-        // Even though we are doing a streaming fetch (i.e. in small chunks), Safari may call onprogress with a huge
-        // chunk size. This will be a problem for Wasm applications that intend to use streaming fetch to process
-        // an input file in small chunks (to avoid blowing up the WebAssembly heap size). Therefore apply a max
-        // chunk size ceiling to the received chunks, and transfer the data over to WebAssembly using max sized chunks.
-
+    var ptr = 0;
+    if (ptrLen > 0) {
 #if FETCH_DEBUG
-        dbg(`fetch: allocating ${sz} bytes in Emscripten heap for xhr data`);
+      dbg(`fetch: allocating ${ptrLen} bytes in Emscripten heap for xhr data`);
 #endif
 #if ASSERTIONS
-        assert(onprogress, 'streaming fetch requires an onprogress handler');
+      assert(onprogress, 'streaming fetch requires an onprogress handler');
 #endif
-        // The data pointer malloc()ed here has the same lifetime as the emscripten_fetch_t structure itself has, and is
-        // freed when emscripten_fetch_close() is called.
-        ptr = _realloc({{{ makeGetValue('fetch', C_STRUCTS.emscripten_fetch_t.data, '*') }}}, sz);
-        HEAPU8.set(new Uint8Array(/** @type{Array<number>} */(xhr.response), bytePos, sz), ptr);
-      }
-      {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.data, 'ptr', '*') }}}
-      writeI53ToI64(fetch + {{{ C_STRUCTS.emscripten_fetch_t.numBytes }}}, sz);
-      writeI53ToI64(fetch + {{{ C_STRUCTS.emscripten_fetch_t.dataOffset }}}, e.loaded - ptrLen + bytePos);
-      writeI53ToI64(fetch + {{{ C_STRUCTS.emscripten_fetch_t.totalBytes }}}, e.total);
-      {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.readyState, 'xhr.readyState', 'i16') }}}
-      var status = xhr.status;
-      // If loading files from a source that does not give HTTP status code, assume success if we get data bytes
-      if (xhr.readyState >= 3 && xhr.status === 0 && e.loaded > 0) status = 200;
-      {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.status, 'status', 'i16') }}}
-      if (xhr.statusText) stringToUTF8(xhr.statusText, fetch + {{{ C_STRUCTS.emscripten_fetch_t.statusText }}}, 64);
-      onprogress(fetch, e);
-      bytePos += sz;
-      if (!ptrLen) break;
+      // The data pointer malloc()ed here has the same lifetime as the emscripten_fetch_t structure itself has, and is
+      // freed when emscripten_fetch_close() is called.
+      ptr = _realloc({{{ makeGetValue('fetch', C_STRUCTS.emscripten_fetch_t.data, '*') }}}, ptrLen);
+      HEAPU8.set(new Uint8Array(/** @type{Array<number>} */(xhr.response)), ptr);
     }
+    {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.data, 'ptr', '*') }}}
+    writeI53ToI64(fetch + {{{ C_STRUCTS.emscripten_fetch_t.numBytes }}}, ptrLen);
+    writeI53ToI64(fetch + {{{ C_STRUCTS.emscripten_fetch_t.dataOffset }}}, e.loaded - ptrLen);
+    writeI53ToI64(fetch + {{{ C_STRUCTS.emscripten_fetch_t.totalBytes }}}, e.total);
+    {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.readyState, 'xhr.readyState', 'i16') }}}
+    var status = xhr.status;
+    // If loading files from a source that does not give HTTP status code, assume success if we get data bytes
+    if (xhr.readyState >= 3 && xhr.status === 0 && e.loaded > 0) status = 200;
+    {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.status, 'status', 'i16') }}}
+    if (xhr.statusText) stringToUTF8(xhr.statusText, fetch + {{{ C_STRUCTS.emscripten_fetch_t.statusText }}}, 64);
+    onprogress(fetch, e);
   };
   xhr.onreadystatechange = (e) => {
     // check if xhr was aborted by user and don't try to call back
@@ -875,6 +898,20 @@ function fetchGetResponseHeadersLength(id) {
 function fetchGetResponseHeaders(id, dst, dstSizeBytes) {
   var responseHeaders = Fetch.xhrs.get(id).getAllResponseHeaders();
   return stringToUTF8(responseHeaders, dst, dstSizeBytes) + 1;
+}
+
+function fetchSetPaused(id, paused) {
+  var xhr = Fetch.xhrs.get(id);
+  // Only the JS fetch() backend reads the body on demand, and only a streaming
+  // request hands each chunk over as it is read.
+  var supported = xhr._streamData && xhr._setPaused;
+#if ASSERTIONS
+  assert(supported, 'emscripten_fetch_pause() and emscripten_fetch_resume() need a fetch using EMSCRIPTEN_FETCH_STREAM_DATA with -sFETCH_STREAMING');
+#endif
+  if (supported) {
+    xhr._setPaused(paused);
+  }
+  return !!supported;
 }
 
 // Delete the xhr JS object, allowing it to be garbage collected.

@@ -309,6 +309,45 @@ following snippet for an example.
 In this case, the onsuccess() handler will not receive the final file buffer at
 all so memory usage will remain at a minimum.
 
+Pausing a Streaming Download
+----------------------------
+
+The chunks of a streaming download are passed to onprogress() as fast as they
+arrive. An application that processes them asynchronously, and more slowly than
+that, would have to buffer the chunks that it has not processed yet. Instead it
+can call emscripten_fetch_pause() to stop the download, and
+emscripten_fetch_resume() when it is ready for more data. While a fetch is
+paused nothing more is read from the network, so the server is held back rather
+than the data being buffered, and neither onprogress() nor onsuccess() is
+called. The bytes passed to the last onprogress() also stay valid until the
+fetch is resumed, so they can be processed in place.
+
+.. code-block:: cpp
+
+  void chunkProcessed(emscripten_fetch_t *fetch) {
+    // Ready for the next chunk, which is delivered in a later onprogress().
+    emscripten_fetch_resume(fetch);
+  }
+
+  void downloadProgress(emscripten_fetch_t *fetch) {
+    emscripten_fetch_pause(fetch);
+    // Start processing fetch->data[0] thru fetch->data[fetch->numBytes-1],
+    // calling chunkProcessed(fetch) once that has completed.
+    processChunkAsync(fetch, chunkProcessed);
+  }
+
+A fetch can be paused from onprogress(), in which case no further chunk is
+delivered, or at any other time, for example from onreadystatechange() once the
+response headers have been received, in order to start reading the body later
+on. Pausing in every onprogress() delivers exactly one chunk for each call to
+emscripten_fetch_resume(). Closing a paused fetch with emscripten_fetch_close()
+aborts it as usual, and the timeoutMSecs of the fetch keeps counting while it is
+paused.
+
+Pausing is only supported for fetches that pass EMSCRIPTEN_FETCH_STREAM_DATA in
+programs linked with ``-sFETCH_STREAMING``. Otherwise both functions return
+EMSCRIPTEN_RESULT_NOT_SUPPORTED, and builds with assertions enabled abort.
+
 Byte Range Downloads
 --------------------
 

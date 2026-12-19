@@ -4618,6 +4618,26 @@ Module["preRun"] = () => {
     self.make_largefile()
     self.btest_exit('fetch/test_fetch_stream_abort.cpp', cflags=['-sFETCH', '-sFETCH_STREAMING', '-sALLOW_MEMORY_GROWTH'])
 
+  # Tests emscripten_fetch_pause() and emscripten_fetch_resume().
+  @parameterized({
+    '': ([],),
+    'headers': (['-DPAUSE_AT_HEADERS'],),
+    'close': (['-DCLOSE_PAUSED'],),
+    'timeout': (['-DTIMEOUT_PAUSED'],),
+    # These use a mock stream that checks that it is not read while paused.
+    'backpressure': (['-DMOCK'],),
+    'timer': (['-DMOCK', '-DPAUSE_FROM_TIMER'],),
+    # Only a streaming fetch on the fetch backend can be paused.
+    'xhr': (['-DUNSUPPORTED', '-sFETCH_STREAMING=0', '-sASSERTIONS=0'],),
+    'not_streaming': (['-DUNSUPPORTED', '-DATTRIBUTES=0', '-sFETCH_STREAMING=2', '-sASSERTIONS=0'],),
+  })
+  def test_fetch_stream_pause(self, args):
+    create_file('pause.dat', b''.join(bytes([i & 0xff]) * 4096 for i in range(1024)), binary=True)
+    cflags = ['-sFETCH', '-sFETCH_STREAMING'] + args
+    if '-DMOCK' in args:
+      cflags += ['--pre-js', test_file('fetch/test_fetch_stream_pause_pre.js')]
+    self.btest_exit('fetch/test_fetch_stream_pause.c', cflags=cflags)
+
   def test_fetch_stream_error(self):
     self.btest_exit('fetch/test_fetch_stream_error.c', cflags=['-sFETCH', '-sFETCH_STREAMING'])
 

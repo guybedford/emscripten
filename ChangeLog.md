@@ -36,6 +36,9 @@ See docs/process.md for more on how version tagging works.
   `getaddrinfo` completing through an `em_promise_t`, so a real DNS lookup
   under `-sNODERAWSOCKETS` can be awaited without blocking from any stack.
   (#27881)
+- Added `emscripten_fetch_pause` and `emscripten_fetch_resume`, which let the
+  consumer of a streaming fetch (`EMSCRIPTEN_FETCH_STREAM_DATA` with
+  `-sFETCH_STREAMING`) apply backpressure instead of buffering.
 
 7.0.5 - 12/11/26
 ----------------

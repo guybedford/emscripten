@@ -175,6 +175,24 @@ EMSCRIPTEN_RESULT emscripten_fetch_close(emscripten_fetch_t* fetch) {
   return EMSCRIPTEN_RESULT_SUCCESS;
 }
 
+static EMSCRIPTEN_RESULT fetch_set_paused(emscripten_fetch_t* fetch, bool paused) {
+  if (!fetch || fetch->id == 0 || fetch->readyState > STATE_MAX) {
+    return EMSCRIPTEN_RESULT_INVALID_PARAM;
+  }
+  if (!_emscripten_fetch_set_paused(fetch->id, paused)) {
+    return EMSCRIPTEN_RESULT_NOT_SUPPORTED;
+  }
+  return EMSCRIPTEN_RESULT_SUCCESS;
+}
+
+EMSCRIPTEN_RESULT emscripten_fetch_pause(emscripten_fetch_t* fetch) {
+  return fetch_set_paused(fetch, true);
+}
+
+EMSCRIPTEN_RESULT emscripten_fetch_resume(emscripten_fetch_t* fetch) {
+  return fetch_set_paused(fetch, false);
+}
+
 size_t emscripten_fetch_get_response_headers_length(emscripten_fetch_t *fetch) {
   if (!fetch || fetch->readyState < STATE_HEADERS_RECEIVED) {
     return 0;

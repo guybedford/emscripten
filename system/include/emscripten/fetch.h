@@ -214,6 +214,27 @@ EMSCRIPTEN_RESULT emscripten_fetch_wait(emscripten_fetch_t * _Nonnull fetch, dou
 // in the calling thread before this function returns.
 EMSCRIPTEN_RESULT emscripten_fetch_close(emscripten_fetch_t * _Nonnull fetch);
 
+// Pauses delivery of the response body of a fetch that uses
+// EMSCRIPTEN_FETCH_STREAM_DATA, so that a consumer that cannot keep up applies
+// backpressure to the server instead of buffering. Until
+// emscripten_fetch_resume() is called, no more of the body is read from the
+// network, neither onprogress() nor onsuccess() is called, and the data passed
+// to the last onprogress() stays valid. Typically called from onprogress(), or
+// from onreadystatechange() once the headers are received. A fetch that is
+// closed, fails or times out while paused reports that as usual. The
+// timeoutMSecs of the fetch keeps counting while it is paused.
+// Pausing is not counted: one resume undoes any number of pauses.
+// This must be called on the same thread as the fetch originated on.
+// Returns EMSCRIPTEN_RESULT_NOT_SUPPORTED if the fetch does not use
+// EMSCRIPTEN_FETCH_STREAM_DATA or the program was not linked with
+// -sFETCH_STREAMING, and EMSCRIPTEN_RESULT_INVALID_PARAM if the request has not
+// been started yet.
+EMSCRIPTEN_RESULT emscripten_fetch_pause(emscripten_fetch_t * _Nonnull fetch);
+
+// Resumes a fetch paused with emscripten_fetch_pause(). The next onprogress()
+// is never called before this function returns.
+EMSCRIPTEN_RESULT emscripten_fetch_resume(emscripten_fetch_t * _Nonnull fetch);
+
 // Gets the size (in bytes) of the response headers as plain text.
 // This must be called on the same thread as the fetch originated on.
 // Note that this will return 0 if readyState < HEADERS_RECEIVED.

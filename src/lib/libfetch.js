@@ -12,6 +12,7 @@ var LibraryFetch = {
   _emscripten_fetch_get_response_headers_length: fetchGetResponseHeadersLength,
   _emscripten_fetch_get_response_headers: fetchGetResponseHeaders,
   emscripten_fetch_free: fetchFree,
+  _emscripten_fetch_set_paused: fetchSetPaused,
 
 #if FETCH_SUPPORT_INDEXEDDB
   $fetchDeleteCachedData: fetchDeleteCachedData,
