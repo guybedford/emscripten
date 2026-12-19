@@ -365,6 +365,59 @@ range are used for redirection, and the Fetch API will follow these, in particul
 the 301 (Moved Permanently), 302 (Found), 303 (See Other), 307 (Temporary Redirect),
 and 308 (Permanent Redirect) status codes.
 
+To handle redirections differently, see the request options below.
+
+Request options
+===============
+
+The ``cache``, ``mode``, ``credentials``, ``redirect``, ``referrerPolicy`` and
+``referrer`` options of the JavaScript ``fetch()`` function can be set on a
+request. The first five are passed in the ``attributes`` field, with at most one
+value for each option, and the referrer is a URL passed in the ``referrer``
+field:
+
+.. code-block:: cpp
+
+    attr.attributes = EMSCRIPTEN_FETCH_LOAD_TO_MEMORY
+                    | EMSCRIPTEN_FETCH_CACHE_NO_STORE
+                    | EMSCRIPTEN_FETCH_CREDENTIALS_OMIT
+                    | EMSCRIPTEN_FETCH_REDIRECT_MANUAL;
+    attr.referrer = "https://example.com/page";
+
+========================== ====================================================
+Option                     Values
+========================== ====================================================
+``cache``                  ``EMSCRIPTEN_FETCH_CACHE_NO_STORE``, ``_RELOAD``,
+                           ``_NO_CACHE``, ``_FORCE_CACHE``, ``_ONLY_IF_CACHED``
+``mode``                   ``EMSCRIPTEN_FETCH_MODE_SAME_ORIGIN``, ``_NO_CORS``
+``credentials``            ``EMSCRIPTEN_FETCH_CREDENTIALS_OMIT``,
+                           ``_SAME_ORIGIN``, ``_INCLUDE``
+``redirect``               ``EMSCRIPTEN_FETCH_REDIRECT_ERROR``, ``_MANUAL``
+``referrerPolicy``         ``EMSCRIPTEN_FETCH_REFERRER_POLICY_NO_REFERRER``,
+                           ``_NO_REFERRER_WHEN_DOWNGRADE``, ``_SAME_ORIGIN``,
+                           ``_ORIGIN``, ``_STRICT_ORIGIN``,
+                           ``_ORIGIN_WHEN_CROSS_ORIGIN``,
+                           ``_STRICT_ORIGIN_WHEN_CROSS_ORIGIN``, ``_UNSAFE_URL``
+========================== ====================================================
+
+An option that is not set is left to the ``fetch()`` default, except that when
+no credentials option is set the ``withCredentials`` field selects between
+``include`` and ``same-origin``. The options are passed to ``fetch()`` as they
+are, so their effect is that of the host: Node.js, for example, has no cookies,
+HTTP cache or referrer to apply them to.
+
+``XMLHttpRequest`` cannot express these options, so they need the Fetch
+backend, which is used for all requests when linking with
+``-sFETCH_STREAMING=2``. A request made with ``XMLHttpRequest`` ignores them,
+which is an error in builds with assertions enabled.
+
+Browsers hide the status of a redirect under
+``EMSCRIPTEN_FETCH_REDIRECT_MANUAL`` and of a cross-origin response under
+``EMSCRIPTEN_FETCH_MODE_NO_CORS``. These are reported to ``onerror`` with a
+``status`` of 0 and a ``statusText`` of ``opaqueredirect`` and ``opaque``
+respectively, which tells them apart from a network error. Outside of browsers
+a manual redirect reports the redirect response itself.
+
 TODO To Document
 ================
 

@@ -1501,7 +1501,8 @@
                 "requestHeaders",
                 "overriddenMimeType",
                 "requestData",
-                "requestDataSize"
+                "requestDataSize",
+                "referrer"
             ],
             "emscripten_fetch_t": [
                 "id",
@@ -1523,7 +1524,12 @@
             "EMSCRIPTEN_FETCH_PERSIST_FILE",
             "EMSCRIPTEN_FETCH_REPLACE",
             "EMSCRIPTEN_FETCH_NO_DOWNLOAD",
-            "EMSCRIPTEN_FETCH_SYNCHRONOUS"
+            "EMSCRIPTEN_FETCH_SYNCHRONOUS",
+            "EMSCRIPTEN_FETCH_CACHE_MASK",
+            "EMSCRIPTEN_FETCH_MODE_MASK",
+            "EMSCRIPTEN_FETCH_CREDENTIALS_MASK",
+            "EMSCRIPTEN_FETCH_REDIRECT_MASK",
+            "EMSCRIPTEN_FETCH_REFERRER_POLICY_MASK"
         ]
     },
     {

@@ -4628,7 +4628,16 @@ Module["preRun"] = () => {
   @no_firefox('https://github.com/emscripten-core/emscripten/issues/16868')
   @also_with_fetch_streaming
   def test_fetch_redirect(self):
-    self.btest_exit('fetch/test_fetch_redirect.c', cflags=['-sFETCH', '-pthread', '-sPROXY_TO_PTHREAD', f'-DSERVER="{self.SERVER_URL}"'])
+    cflags = ['-sFETCH', '-pthread', '-sPROXY_TO_PTHREAD', f'-DSERVER="{self.SERVER_URL}"']
+    if self.get_setting('FETCH_STREAMING'):
+      # Request options need the Fetch backend.
+      cflags += ['-DTEST_REQUEST_OPTIONS', f'-DCROSS_ORIGIN_SERVER="http://127.0.0.1:{self.PORT}"']
+    self.btest_exit('fetch/test_fetch_redirect.c', cflags=cflags)
+
+  # A request with request options that reaches XMLHttpRequest is an error in
+  # builds with assertions.
+  def test_fetch_redirect_options_xhr(self):
+    self.btest('fetch/test_fetch_redirect.c', expected='abort:Assertion failed: fetch request options are only supported by the Fetch backend (FETCH_STREAMING=2)', cflags=['-sFETCH', '-pthread', '-sPROXY_TO_PTHREAD', '-DSKIP_SYNC_FETCH_TESTS', '-DTEST_REQUEST_OPTIONS', f'-DSERVER="{self.SERVER_URL}"'])
 
   @parameterized({
     '': ([],),

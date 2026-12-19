@@ -66,6 +66,50 @@ extern "C" {
 #define EMSCRIPTEN_FETCH_WAITABLE 128
 #pragma clang deprecated(EMSCRIPTEN_FETCH_WAITABLE, "waitable fetch requests are no longer implemented")
 
+// Fetch request options, corresponding to the RequestInit members of the same
+// name in the JS fetch() API. Each option is an enumerated field of the
+// attributes, so pass at most one value per option. An option that is not
+// passed is left to the fetch() default.
+// These, and the referrer field, can only be expressed by the JS fetch() API,
+// so they need the Fetch backend, which is used for all requests when linking
+// with -sFETCH_STREAMING=2. A request made with XMLHttpRequest ignores them,
+// which is an error in builds with assertions enabled.
+#define EMSCRIPTEN_FETCH_CACHE_NO_STORE       (1 << 8)
+#define EMSCRIPTEN_FETCH_CACHE_RELOAD         (2 << 8)
+#define EMSCRIPTEN_FETCH_CACHE_NO_CACHE       (3 << 8)
+#define EMSCRIPTEN_FETCH_CACHE_FORCE_CACHE    (4 << 8)
+#define EMSCRIPTEN_FETCH_CACHE_ONLY_IF_CACHED (5 << 8)
+#define EMSCRIPTEN_FETCH_CACHE_MASK           (7 << 8)
+
+#define EMSCRIPTEN_FETCH_MODE_SAME_ORIGIN (1 << 11)
+#define EMSCRIPTEN_FETCH_MODE_NO_CORS     (2 << 11)
+#define EMSCRIPTEN_FETCH_MODE_MASK        (3 << 11)
+
+// If no credentials option is passed, the withCredentials field selects between
+// include and same-origin.
+#define EMSCRIPTEN_FETCH_CREDENTIALS_OMIT        (1 << 13)
+#define EMSCRIPTEN_FETCH_CREDENTIALS_SAME_ORIGIN (2 << 13)
+#define EMSCRIPTEN_FETCH_CREDENTIALS_INCLUDE     (3 << 13)
+#define EMSCRIPTEN_FETCH_CREDENTIALS_MASK        (3 << 13)
+
+// Browsers hide the status of a redirect under EMSCRIPTEN_FETCH_REDIRECT_MANUAL
+// and of a cross-origin response under EMSCRIPTEN_FETCH_MODE_NO_CORS. These
+// are reported to onerror() with status 0 and a statusText of "opaqueredirect"
+// and "opaque" respectively.
+#define EMSCRIPTEN_FETCH_REDIRECT_ERROR  (1 << 15)
+#define EMSCRIPTEN_FETCH_REDIRECT_MANUAL (2 << 15)
+#define EMSCRIPTEN_FETCH_REDIRECT_MASK   (3 << 15)
+
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_NO_REFERRER                     (1 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_NO_REFERRER_WHEN_DOWNGRADE      (2 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_SAME_ORIGIN                     (3 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_ORIGIN                          (4 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_STRICT_ORIGIN                   (5 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_ORIGIN_WHEN_CROSS_ORIGIN        (6 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_STRICT_ORIGIN_WHEN_CROSS_ORIGIN (7 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_UNSAFE_URL                      (8 << 17)
+#define EMSCRIPTEN_FETCH_REFERRER_POLICY_MASK                            (15 << 17)
+
 struct emscripten_fetch_t;
 
 // Specifies the parameters for a newly initiated fetch operation.
@@ -134,6 +178,12 @@ typedef struct emscripten_fetch_attr_t {
   // Specifies the length of the buffer pointed by 'requestData'. Leave as 0 if
   // no request body needs to be sent.
   size_t requestDataSize;
+
+  // Specifies the referrer of the request as a same-origin URL, corresponding
+  // to RequestInit.referrer in the JS fetch() API. This is a fetch request
+  // option, see EMSCRIPTEN_FETCH_CACHE_NO_STORE and the options that follow it.
+  // Calling emscripten_fetch() will make an internal copy of this string.
+  const char *referrer;
 } emscripten_fetch_attr_t;
 
 typedef struct emscripten_fetch_t {

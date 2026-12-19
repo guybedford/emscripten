@@ -46,6 +46,10 @@ class FetchXHR {
   // the data must be collected during the progress events.
   _streamData = false;
 
+  // RequestInit members passed through to fetch().
+  /** @type {?} */
+  _fetchOptions = {};
+
   // --- Private state management ---
   _changeReadyState(state) {
     this.readyState = state;
@@ -154,11 +158,12 @@ class FetchXHR {
     }
 
     const fetchOptions = {
+      ...this._fetchOptions,
       method: this._method,
       headers: this._headers,
       body: body,
       signal: signal,
-      credentials: this.withCredentials ? 'include' : 'same-origin',
+      credentials: this._fetchOptions.credentials ?? (this.withCredentials ? 'include' : 'same-origin'),
     };
 
     let failure = null;
@@ -167,7 +172,9 @@ class FetchXHR {
 
       // Populate response properties once headers are received
       this.status = response.status;
-      this.statusText = response.statusText;
+      // An opaque filtered response hides its status, so report its type to
+      // tell it apart from a network error.
+      this.statusText = response.status ? response.statusText : response.type;
       this.responseURL = response.url;
       this._responseHeaders = response.headers;
       this._changeReadyState(2); // 2: HEADERS_RECEIVED
@@ -521,6 +528,12 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
   var userNameStr = userName ? UTF8ToString(userName) : undefined;
   var passwordStr = password ? UTF8ToString(password) : undefined;
 
+#if FETCH_STREAMING || ASSERTIONS
+  // Request options which only the Fetch backend can express.
+  var referrer = {{{ makeGetValue('fetch_attr', C_STRUCTS.emscripten_fetch_attr_t.referrer, '*') }}};
+  var hasFetchOptions = referrer || (fetchAttributes & {{{ cDefs.EMSCRIPTEN_FETCH_CACHE_MASK | cDefs.EMSCRIPTEN_FETCH_MODE_MASK | cDefs.EMSCRIPTEN_FETCH_CREDENTIALS_MASK | cDefs.EMSCRIPTEN_FETCH_REDIRECT_MASK | cDefs.EMSCRIPTEN_FETCH_REFERRER_POLICY_MASK }}});
+#endif
+
 #if FETCH_STREAMING == 1
   if (fetchAttrStreamData) {
     var xhr = new FetchXHR();
@@ -540,6 +553,32 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
   {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.id, 'id', 'u32') }}};
   xhr.withCredentials = !!{{{ makeGetValue('fetch_attr', C_STRUCTS.emscripten_fetch_attr_t.withCredentials, 'u8') }}};;
   xhr._streamData = fetchAttrStreamData;
+#if FETCH_STREAMING
+  if (hasFetchOptions) {
+    // Each option is a field of the attributes holding the 1-based index of
+    // its value, with zero leaving the option unset.
+    var fetchOption = (mask, values) => {
+      var index = (fetchAttributes & mask) / (mask & -mask);
+#if ASSERTIONS
+      assert(index <= values.length, 'invalid emscripten_fetch request option');
+#endif
+      return values[index - 1];
+    };
+    xhr._fetchOptions = {
+      cache: fetchOption({{{ cDefs.EMSCRIPTEN_FETCH_CACHE_MASK }}}, ['no-store', 'reload', 'no-cache', 'force-cache', 'only-if-cached']),
+      mode: fetchOption({{{ cDefs.EMSCRIPTEN_FETCH_MODE_MASK }}}, ['same-origin', 'no-cors']),
+      credentials: fetchOption({{{ cDefs.EMSCRIPTEN_FETCH_CREDENTIALS_MASK }}}, ['omit', 'same-origin', 'include']),
+      redirect: fetchOption({{{ cDefs.EMSCRIPTEN_FETCH_REDIRECT_MASK }}}, ['error', 'manual']),
+      referrerPolicy: fetchOption({{{ cDefs.EMSCRIPTEN_FETCH_REFERRER_POLICY_MASK }}}, ['no-referrer', 'no-referrer-when-downgrade', 'same-origin', 'origin', 'strict-origin', 'origin-when-cross-origin', 'strict-origin-when-cross-origin', 'unsafe-url']),
+      referrer: referrer ? UTF8ToString(referrer) : undefined,
+    };
+  }
+#endif
+#if ASSERTIONS && FETCH_STREAMING == 1
+  assert(!hasFetchOptions || fetchAttrStreamData, 'fetch request options are only supported by the Fetch backend (FETCH_STREAMING=2)');
+#elif ASSERTIONS && !FETCH_STREAMING
+  assert(!hasFetchOptions, 'fetch request options are only supported by the Fetch backend (FETCH_STREAMING=2)');
+#endif
 #if FETCH_DEBUG
   dbg(`fetch: xhr.timeout: ${xhr.timeout}, xhr.withCredentials: ${xhr.withCredentials}`);
   dbg(`fetch: xhr.open(requestMethod="${requestMethod}", url: "${url}", userName: ${userNameStr}, password: ${passwordStr}`);

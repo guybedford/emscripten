@@ -113,6 +113,7 @@ emscripten_fetch_t* emscripten_fetch(emscripten_fetch_attr_t* fetch_attr, const 
   STRDUP_OR_ABORT(fetch->__attributes.userName, fetch_attr->userName);
   STRDUP_OR_ABORT(fetch->__attributes.password, fetch_attr->password);
   STRDUP_OR_ABORT(fetch->__attributes.overriddenMimeType, fetch_attr->overriddenMimeType);
+  STRDUP_OR_ABORT(fetch->__attributes.referrer, fetch_attr->referrer);
 #undef STRDUP_OR_ABORT
 
   if (fetch_attr->requestHeaders) {
@@ -259,6 +260,7 @@ static void fetch_free(emscripten_fetch_t* fetch) {
     free((void*)fetch->__attributes.requestHeaders);
   }
   free((void*)fetch->__attributes.overriddenMimeType);
+  free((void*)fetch->__attributes.referrer);
   free((void*)fetch->responseUrl);
   free(fetch);
 }
