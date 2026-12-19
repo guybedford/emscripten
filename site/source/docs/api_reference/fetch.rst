@@ -15,6 +15,13 @@ network requests can be run either synchronously or asynchronously as desired.
   In order to use the Fetch API, you would need to compile your code with
   ``-sFETCH``.
 
+.. note::
+
+  In environments that have no ``XMLHttpRequest``, such as Node.js, requests
+  are made with the JavaScript ``fetch()`` function instead. There, URLs must
+  be absolute, nothing is persisted as there is no IndexedDB, and synchronous
+  fetches are not supported.
+
 Introduction
 ============
 
@@ -200,6 +207,9 @@ emscripten_fetch() returns.
   - ``--proxy-to-worker`` + ``-pthread``: Synchronous Synchronous Fetch operations
     are available both on the main thread and pthreads.
 
+  Synchronous Fetch operations need ``XMLHttpRequest``. Without it, such as
+  under Node.js, they fail with a ``status`` of 0.
+
 Tracking Progress
 =================
 
@@ -269,7 +279,8 @@ size, but will not contain the data bytes to the file.
 Streaming Downloads
 -------------------
 
-Note: This currently only works in Firefox as it uses 'moz-chunked-arraybuffer'.
+Note: Where ``XMLHttpRequest`` is available, this requires linking with
+``-sFETCH_STREAMING``.
 
 If the application does not need random seek access to the file, but is able to
 process the file in a streaming manner, it can use the

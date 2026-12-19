@@ -4,7 +4,7 @@
  * SPDX-License-Identifier: MIT
  */
 
-#if FETCH_STREAMING
+#if FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
 /**
  * A class that mimics the XMLHttpRequest API using the modern Fetch API.
  * This implementation is specifically tailored to only handle 'arraybuffer'
@@ -27,6 +27,7 @@ class FetchXHR {
 
   // Response / State Properties
   readyState = 0; // 0: UNSENT
+  /** @type {ArrayBuffer} */
   response = null;
   responseURL = '';
   status = 0;
@@ -35,9 +36,12 @@ class FetchXHR {
   // --- Internal Properties ---
   _method = '';
   _url = '';
+  /** @type {?} */
   _headers = {};
+  /** @type {AbortController} */
   _abortController = null;
   _aborted = false;
+  /** @type {Headers} */
   _responseHeaders = null;
 
   // When enabled the the data will be streamed using progress events. If the full result is needed
@@ -170,11 +174,9 @@ class FetchXHR {
       // Start processing the body
       this._changeReadyState(3); // 3: LOADING
 
-      if (!response.body) {
-        throw new Error("Response has no body to read.");
-      }
-
-      const reader = response.body.getReader();
+      // The body is null for responses that cannot have one, such as a
+      // response to HEAD or a 204. Treat it as an empty body.
+      const reader = response.body?.getReader();
       const contentLength = +response.headers.get('Content-Length');
 
       let receivedLength = 0;
@@ -182,7 +184,7 @@ class FetchXHR {
       // user to collect the data as it comes in.
       const chunks = this._streamData ? null : [];
 
-      while (true) {
+      while (reader) {
         const { done, value } = await reader.read();
         if (done) {
           break;
@@ -211,7 +213,7 @@ class FetchXHR {
         // Combine chunks into a single Uint8Array.
         const allChunks = new Uint8Array(receivedLength);
         let position = 0;
-        for (const chunk of chunks) {
+        for (const chunk of /** @type {!Array} */ (chunks)) {
           allChunks.set(chunk, position);
           position += chunk.length;
         }
@@ -515,29 +517,50 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
   var userNameStr = userName ? UTF8ToString(userName) : undefined;
   var passwordStr = password ? UTF8ToString(password) : undefined;
 
-#if FETCH_STREAMING == 1
-  if (fetchAttrStreamData) {
+#if FETCH_STREAMING == 2
+  // This setting forces using FetchXHR for all requests. Used only in testing.
+  var xhr = new FetchXHR();
+#elif FETCH_STREAMING || ENVIRONMENT_MAY_BE_NODE
+  // Hosts without XMLHttpRequest, such as Node, use FetchXHR for all requests.
+#if FETCH_STREAMING
+  if (fetchAttrStreamData || typeof XMLHttpRequest == 'undefined') {
+#else
+  if (typeof XMLHttpRequest == 'undefined') {
+#endif
     var xhr = new FetchXHR();
   } else {
     var xhr = new XMLHttpRequest();
   }
-#elif FETCH_STREAMING == 2
-  // This setting forces using FetchXHR for all requests. Used only in testing.
-  var xhr = new FetchXHR();
 #else
   var xhr = new XMLHttpRequest();
 #endif
+  var id = Fetch.xhrs.allocate(xhr);
+#if FETCH_DEBUG
+  dbg(`fetch: id=${id}`);
+#endif
+  {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.id, 'id', 'u32') }}};
   xhr.withCredentials = !!{{{ makeGetValue('fetch_attr', C_STRUCTS.emscripten_fetch_attr_t.withCredentials, 'u8') }}};;
   xhr._streamData = fetchAttrStreamData;
 #if FETCH_DEBUG
   dbg(`fetch: xhr.timeout: ${xhr.timeout}, xhr.withCredentials: ${xhr.withCredentials}`);
   dbg(`fetch: xhr.open(requestMethod="${requestMethod}", url: "${url}", userName: ${userNameStr}, password: ${passwordStr}`);
 #endif
-  xhr.open(requestMethod, url_, !fetchAttrSynchronous, userNameStr, passwordStr);
+  try {
+    xhr.open(requestMethod, url_, !fetchAttrSynchronous, userNameStr, passwordStr);
+  } catch (e) {
+    // FetchXHR does not support synchronous requests.
+#if FETCH_DEBUG
+    dbg(`fetch: xhr.open() failed with exception: ${e}`);
+#endif
+    {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.readyState, 4, 'i16') }}}
+    stringToUTF8(e.message, fetch + {{{ C_STRUCTS.emscripten_fetch_t.statusText }}}, 64);
+    onerror(fetch, e);
+    return;
+  }
   if (!fetchAttrSynchronous) xhr.timeout = timeoutMsecs; // XHR timeout field is only accessible in async XHRs, and must be set after .open() but before .send().
   xhr.url_ = url_; // Save the url for debugging purposes (and for comparing to the responseURL that server side advertised)
 #if ASSERTIONS && !FETCH_STREAMING
-  assert(!fetchAttrStreamData, 'streaming is only supported when FETCH_STREAMING is enabled');
+  assert(!fetchAttrStreamData || typeof XMLHttpRequest == 'undefined', 'streaming with XMLHttpRequest is only supported when FETCH_STREAMING is enabled');
 #endif
   xhr.responseType = 'arraybuffer';
 
@@ -564,11 +587,6 @@ function fetchXHR(fetch, onsuccess, onerror, onprogress, onreadystatechange) {
     }
   }
 
-  var id = Fetch.xhrs.allocate(xhr);
-#if FETCH_DEBUG
-  dbg(`fetch: id=${id}`);
-#endif
-  {{{ makeSetValue('fetch', C_STRUCTS.emscripten_fetch_t.id, 'id', 'u32') }}};
   var data = (dataPtr && dataLength) ? {{{ getHeapViewOrCopy('HEAPU8', 'dataPtr', 'dataPtr + dataLength') }}} : null;
   // TODO: Support specifying custom headers to the request.
 
